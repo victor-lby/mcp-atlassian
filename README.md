@@ -40,7 +40,7 @@ https://github.com/user-attachments/assets/7fe9c488-ad0c-4876-9b54-120b666bb785
 
 ### 🔐 1. Authentication Setup
 
-MCP Atlassian supports three authentication methods:
+MCP Atlassian supports four authentication methods:
 
 #### A. API Token Authentication (Cloud) - **Recommended**
 
@@ -54,7 +54,27 @@ MCP Atlassian supports three authentication methods:
 2. Click **Create token**, name it, set expiry
 3. Copy the token immediately
 
-#### C. OAuth 2.0 Authentication (Cloud) - **Advanced**
+#### C. Cookie-Based Authentication (Server/Data Center) - **Corporate Networks**
+
+For corporate Confluence servers that require session-based authentication:
+
+1. Obtain your username and password for the Confluence server
+2. Set `CONFLUENCE_AUTH_TYPE="cookie"` to force cookie authentication
+3. The system will authenticate via `/rest/tsv/1.0/authenticate` endpoint and capture session cookies
+
+**Environment Variables:**
+```bash
+export CONFLUENCE_AUTH_TYPE="cookie"
+export CONFLUENCE_URL="https://confluence.your-company.com"
+export CONFLUENCE_USERNAME="your_username"
+export CONFLUENCE_PASSWORD="your_password"
+export CONFLUENCE_SSL_VERIFY="false"  # If using self-signed certificates
+```
+
+> [!NOTE]
+> Cookie authentication is designed for corporate environments where traditional API tokens or PATs are not supported. The system automatically handles session cookie management for all subsequent requests.
+
+#### D. OAuth 2.0 Authentication (Cloud) - **Advanced**
 
 > [!NOTE]
 > OAuth 2.0 is more complex to set up but provides enhanced security features. For most users, API Token authentication (Method A) is simpler and sufficient.
@@ -210,6 +230,7 @@ There are two main approaches to configure the Docker container:
 
 For Server/Data Center deployments, use direct variable passing:
 
+**Personal Access Token (PAT) Authentication:**
 ```json
 {
   "mcpServers": {
@@ -240,8 +261,38 @@ For Server/Data Center deployments, use direct variable passing:
 }
 ```
 
+**Cookie-Based Authentication (Corporate Networks):**
+```json
+{
+  "mcpServers": {
+    "mcp-atlassian": {
+      "command": "docker",
+      "args": [
+        "run",
+        "--rm",
+        "-i",
+        "-e", "CONFLUENCE_AUTH_TYPE",
+        "-e", "CONFLUENCE_URL",
+        "-e", "CONFLUENCE_USERNAME",
+        "-e", "CONFLUENCE_PASSWORD",
+        "-e", "CONFLUENCE_SSL_VERIFY",
+        "ghcr.io/sooperset/mcp-atlassian:latest"
+      ],
+      "env": {
+        "CONFLUENCE_AUTH_TYPE": "cookie",
+        "CONFLUENCE_URL": "https://confluence.your-company.com",
+        "CONFLUENCE_USERNAME": "your_username",
+        "CONFLUENCE_PASSWORD": "your_password",
+        "CONFLUENCE_SSL_VERIFY": "false"
+      }
+    }
+  }
+}
+```
+
 > [!NOTE]
-> Set `CONFLUENCE_SSL_VERIFY` and `JIRA_SSL_VERIFY` to "false" only if you have self-signed certificates.
+> - Set `CONFLUENCE_SSL_VERIFY` and `JIRA_SSL_VERIFY` to "false" only if you have self-signed certificates.
+> - Cookie authentication is useful when corporate policies prevent API token or PAT usage.
 
 </details>
 
@@ -511,7 +562,7 @@ asyncio.run(main())
 }
 ```
 
-For Confluence Server/DC, use:
+For Confluence Server/DC with PAT, use:
 ```json
 {
   "mcpServers": {
@@ -528,6 +579,35 @@ For Confluence Server/DC, use:
       "env": {
         "CONFLUENCE_URL": "https://confluence.your-company.com",
         "CONFLUENCE_PERSONAL_TOKEN": "your_personal_token"
+      }
+    }
+  }
+}
+```
+
+For Confluence Server/DC with Cookie Authentication, use:
+```json
+{
+  "mcpServers": {
+    "mcp-atlassian": {
+      "command": "docker",
+      "args": [
+        "run",
+        "--rm",
+        "-i",
+        "-e", "CONFLUENCE_AUTH_TYPE",
+        "-e", "CONFLUENCE_URL",
+        "-e", "CONFLUENCE_USERNAME",
+        "-e", "CONFLUENCE_PASSWORD",
+        "-e", "CONFLUENCE_SSL_VERIFY",
+        "ghcr.io/sooperset/mcp-atlassian:latest"
+      ],
+      "env": {
+        "CONFLUENCE_AUTH_TYPE": "cookie",
+        "CONFLUENCE_URL": "https://confluence.your-company.com",
+        "CONFLUENCE_USERNAME": "your_username",
+        "CONFLUENCE_PASSWORD": "your_password",
+        "CONFLUENCE_SSL_VERIFY": "false"
       }
     }
   }
@@ -802,6 +882,7 @@ The server provides two ways to control tool access:
 - **Authentication Failures**:
     - For Cloud: Check your API tokens (not your account password)
     - For Server/Data Center: Verify your personal access token is valid and not expired
+    - For Cookie Authentication: Ensure `CONFLUENCE_AUTH_TYPE="cookie"` is set and credentials are correct
     - For older Confluence servers: Some older versions require basic authentication with `CONFLUENCE_USERNAME` and `CONFLUENCE_API_TOKEN` (where token is your password)
 - **SSL Certificate Issues**: If using Server/Data Center and encounter SSL errors, set `CONFLUENCE_SSL_VERIFY=false` or `JIRA_SSL_VERIFY=false`
 - **Permission Errors**: Ensure your Atlassian account has sufficient permissions to access the spaces/projects
