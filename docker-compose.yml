@@ -1,0 +1,102 @@
+version: '3.8'
+
+services:
+  mcp-atlassian:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: mcp-atlassian-dev
+    ports:
+      - "9000:9000"
+    environment:
+      # Confluence Configuration
+      - CONFLUENCE_AUTH_TYPE=${CONFLUENCE_AUTH_TYPE:-cookie}
+      - CONFLUENCE_URL=${CONFLUENCE_URL}
+      - CONFLUENCE_USERNAME=${CONFLUENCE_USERNAME}
+      - CONFLUENCE_PASSWORD=${CONFLUENCE_PASSWORD}
+      - CONFLUENCE_API_TOKEN=${CONFLUENCE_API_TOKEN}
+      - CONFLUENCE_PERSONAL_TOKEN=${CONFLUENCE_PERSONAL_TOKEN}
+      - CONFLUENCE_SSL_VERIFY=${CONFLUENCE_SSL_VERIFY:-false}
+      - CONFLUENCE_SPACES_FILTER=${CONFLUENCE_SPACES_FILTER}
+      - CONFLUENCE_CUSTOM_HEADERS=${CONFLUENCE_CUSTOM_HEADERS}
+      
+      # Jira Configuration
+      - JIRA_URL=${JIRA_URL}
+      - JIRA_USERNAME=${JIRA_USERNAME}
+      - JIRA_API_TOKEN=${JIRA_API_TOKEN}
+      - JIRA_PERSONAL_TOKEN=${JIRA_PERSONAL_TOKEN}
+      - JIRA_SSL_VERIFY=${JIRA_SSL_VERIFY:-false}
+      - JIRA_PROJECTS_FILTER=${JIRA_PROJECTS_FILTER}
+      - JIRA_CUSTOM_HEADERS=${JIRA_CUSTOM_HEADERS}
+      
+      # OAuth Configuration (if using)
+      - ATLASSIAN_OAUTH_CLIENT_ID=${ATLASSIAN_OAUTH_CLIENT_ID}
+      - ATLASSIAN_OAUTH_CLIENT_SECRET=${ATLASSIAN_OAUTH_CLIENT_SECRET}
+      - ATLASSIAN_OAUTH_REDIRECT_URI=${ATLASSIAN_OAUTH_REDIRECT_URI}
+      - ATLASSIAN_OAUTH_SCOPE=${ATLASSIAN_OAUTH_SCOPE}
+      - ATLASSIAN_OAUTH_CLOUD_ID=${ATLASSIAN_OAUTH_CLOUD_ID}
+      - ATLASSIAN_OAUTH_ACCESS_TOKEN=${ATLASSIAN_OAUTH_ACCESS_TOKEN}
+      - ATLASSIAN_OAUTH_ENABLE=${ATLASSIAN_OAUTH_ENABLE:-false}
+      
+      # General Configuration
+      - READ_ONLY_MODE=${READ_ONLY_MODE:-false}
+      - MCP_VERBOSE=${MCP_VERBOSE:-true}
+      - MCP_LOGGING_STDOUT=${MCP_LOGGING_STDOUT:-true}
+      - ENABLED_TOOLS=${ENABLED_TOOLS}
+      
+      # Proxy Configuration (if needed)
+      - HTTP_PROXY=${HTTP_PROXY}
+      - HTTPS_PROXY=${HTTPS_PROXY}
+      - NO_PROXY=${NO_PROXY}
+      - SOCKS_PROXY=${SOCKS_PROXY}
+      
+      # Test Configuration
+      - USE_REAL_DATA=${USE_REAL_DATA:-false}
+      - JIRA_TEST_ISSUE_KEY=${JIRA_TEST_ISSUE_KEY}
+      - JIRA_TEST_EPIC_KEY=${JIRA_TEST_EPIC_KEY}
+      - CONFLUENCE_TEST_PAGE_ID=${CONFLUENCE_TEST_PAGE_ID}
+      - JIRA_TEST_PROJECT_KEY=${JIRA_TEST_PROJECT_KEY}
+      - CONFLUENCE_TEST_SPACE_KEY=${CONFLUENCE_TEST_SPACE_KEY}
+    volumes:
+      # Mount OAuth token storage (if using OAuth)
+      - oauth-tokens:/home/app/.mcp-atlassian
+      # Mount source code for development (optional)
+      - ./src:/app/src:ro
+    command: ["--transport", "sse", "--port", "9000", "-vv"]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost:9000/sse"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  # Optional: Test runner service
+  test-runner:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: mcp-atlassian-test
+    environment:
+      # Same environment variables as main service
+      - CONFLUENCE_AUTH_TYPE=${CONFLUENCE_AUTH_TYPE:-cookie}
+      - CONFLUENCE_URL=${CONFLUENCE_URL}
+      - CONFLUENCE_USERNAME=${CONFLUENCE_USERNAME}
+      - CONFLUENCE_PASSWORD=${CONFLUENCE_PASSWORD}
+      - CONFLUENCE_SSL_VERIFY=${CONFLUENCE_SSL_VERIFY:-false}
+      - JIRA_URL=${JIRA_URL}
+      - JIRA_USERNAME=${JIRA_USERNAME}
+      - JIRA_API_TOKEN=${JIRA_API_TOKEN}
+      - JIRA_SSL_VERIFY=${JIRA_SSL_VERIFY:-false}
+      - USE_REAL_DATA=${USE_REAL_DATA:-true}
+      - JIRA_TEST_ISSUE_KEY=${JIRA_TEST_ISSUE_KEY}
+      - CONFLUENCE_TEST_PAGE_ID=${CONFLUENCE_TEST_PAGE_ID}
+    volumes:
+      - ./src:/app/src:ro
+      - ./tests:/app/tests:ro
+    command: ["pytest", "-v", "tests/"]
+    profiles: ["test"]
+
+volumes:
+  oauth-tokens:
+    driver: local
