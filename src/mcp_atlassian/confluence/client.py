@@ -68,6 +68,27 @@ class ConfluenceClient:
                 cloud=self.config.is_cloud,
                 verify_ssl=self.config.ssl_verify,
             )
+        elif self.config.auth_type == "cookie":
+            logger.debug(
+                f"Initializing Confluence client with Cookie auth. "
+                f"URL: {self.config.url}, Username: {self.config.username}"
+            )
+            
+            # Create a session for cookie authentication
+            session = Session()
+            
+            # Perform cookie authentication
+            if not self._authenticate_with_cookies(session):
+                error_msg = "Failed to authenticate with cookies"
+                raise MCPAtlassianAuthenticationError(error_msg)
+            
+            # Initialize Confluence with the authenticated session
+            self.confluence = Confluence(
+                url=self.config.url,
+                session=session,
+                cloud=self.config.is_cloud,
+                verify_ssl=self.config.ssl_verify,
+            )
         else:  # basic auth
             logger.debug(
                 f"Initializing Confluence client with Basic auth. "
@@ -132,6 +153,82 @@ class ConfluenceClient:
                     "Authentication validation failed during client initialization - "
                     "continuing anyway"
                 )
+
+    def _authenticate_with_cookies(self, session: Session) -> bool:
+        """Authenticate with cookies by posting to Confluence TSV authenticate endpoint.
+        
+        Args:
+            session: The requests session to authenticate
+            
+        Returns:
+            True if authentication successful, False otherwise
+        """
+        try:
+            # Telefonica Confluence uses TSV authentication endpoint
+            auth_url = f"{self.config.url.rstrip('/')}/rest/tsv/1.0/authenticate?os_authType=none"
+            
+            # JSON payload matching Telefonica's expected format
+            auth_data = {
+                "username": self.config.username,
+                "password": self.config.password,
+                "rememberMe": True,
+                "targetUrl": "",
+                "captchaId": ""
+            }
+            
+            # Headers matching the curl command
+            headers = {
+                "Accept": "*/*",
+                "Accept-Language": "pt-BR,pt;q=0.9",
+                "Cache-Control": "no-cache",
+                "Connection": "keep-alive",
+                "Content-Type": "application/json",
+                "Origin": self.config.url,
+                "Pragma": "no-cache",
+                "Referer": f"{self.config.url}/login.action?logout=true",
+                "Sec-Fetch-Dest": "empty",
+                "Sec-Fetch-Mode": "cors",
+                "Sec-Fetch-Site": "same-origin",
+                "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Safari/537.36",
+                "sec-ch-ua": '"Not;A=Brand";v="99", "Google Chrome";v="139", "Chromium";v="139"',
+                "sec-ch-ua-mobile": "?0",
+                "sec-ch-ua-platform": '"macOS"'
+            }
+            
+            logger.debug(f"Attempting cookie authentication at: {auth_url}")
+            logger.debug(f"Username: {self.config.username}")
+            
+            # Configure SSL verification for the session
+            session.verify = self.config.ssl_verify
+            
+            # Perform authentication request with JSON data and proper headers
+            response = session.post(
+                auth_url, 
+                json=auth_data, 
+                headers=headers, 
+                allow_redirects=True
+            )
+            
+            # Check if authentication was successful
+            if response.status_code == 200:
+                # Check if we received session cookies
+                if session.cookies:
+                    logger.debug(f"Cookie authentication successful. Received {len(session.cookies)} cookies.")
+                    # Log cookie names for debugging (without values for security)
+                    cookie_names = [cookie.name for cookie in session.cookies]
+                    logger.debug(f"Cookie names: {cookie_names}")
+                    return True
+                else:
+                    logger.warning("Authentication returned 200 but no cookies were set")
+                    return False
+            else:
+                logger.error(f"Cookie authentication failed with status code: {response.status_code}")
+                logger.debug(f"Response content: {response.text[:500]}")
+                return False
+                
+        except Exception as e:
+            logger.error(f"Cookie authentication failed with exception: {e}")
+            return False
 
     def _validate_authentication(self) -> None:
         """Validate authentication by making a simple API call."""

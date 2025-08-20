@@ -54,10 +54,12 @@ def get_available_services() -> dict[str, bool | None]:
         else:  # Server/Data Center non-OAuth
             if os.getenv("CONFLUENCE_PERSONAL_TOKEN") or (
                 os.getenv("CONFLUENCE_USERNAME") and os.getenv("CONFLUENCE_API_TOKEN")
+            ) or (
+                os.getenv("CONFLUENCE_USERNAME") and os.getenv("CONFLUENCE_PASSWORD")
             ):
                 confluence_is_setup = True
                 logger.info(
-                    "Using Confluence Server/Data Center authentication (PAT or Basic Auth)"
+                    "Using Confluence Server/Data Center authentication (PAT, Basic Auth, or Cookie Auth)"
                 )
     elif os.getenv("ATLASSIAN_OAUTH_ENABLE", "").lower() in ("true", "1", "yes"):
         confluence_is_setup = True

@@ -20,13 +20,14 @@ class ConfluenceConfig:
 
     Handles authentication for Confluence Cloud and Server/Data Center:
     - Cloud: username/API token (basic auth) or OAuth 2.0 (3LO)
-    - Server/DC: personal access token or basic auth
+    - Server/DC: personal access token, basic auth, or cookie-based auth
     """
 
     url: str  # Base URL for Confluence
-    auth_type: Literal["basic", "pat", "oauth"]  # Authentication type
+    auth_type: Literal["basic", "pat", "oauth", "cookie"]  # Authentication type
     username: str | None = None  # Email or username
     api_token: str | None = None  # API token used as password
+    password: str | None = None  # Password for cookie authentication
     personal_token: str | None = None  # Personal access token (Server/DC)
     oauth_config: OAuthConfig | BYOAccessTokenOAuthConfig | None = None
     ssl_verify: bool = True  # Whether to verify SSL certificates
@@ -84,16 +85,29 @@ class ConfluenceConfig:
         # Determine authentication type based on available environment variables
         username = os.getenv("CONFLUENCE_USERNAME")
         api_token = os.getenv("CONFLUENCE_API_TOKEN")
+        password = os.getenv("CONFLUENCE_PASSWORD")
         personal_token = os.getenv("CONFLUENCE_PERSONAL_TOKEN")
 
         # Check for OAuth configuration
         oauth_config = get_oauth_config_from_env()
         auth_type = None
 
+        # Check for explicit auth type override
+        explicit_auth_type = os.getenv("CONFLUENCE_AUTH_TYPE")
+        if explicit_auth_type and explicit_auth_type.lower() in ["basic", "pat", "oauth", "cookie"]:
+            auth_type = explicit_auth_type.lower()
+            logger = logging.getLogger("mcp-atlassian.confluence.config")
+            logger.debug(f"Using explicit auth type from CONFLUENCE_AUTH_TYPE: {auth_type}")
+
         # Use the shared utility function directly
         is_cloud = is_atlassian_cloud_url(url)
 
-        if oauth_config:
+        if auth_type == "cookie":
+            # Force cookie authentication
+            if not (username and password):
+                error_msg = "Cookie authentication requires CONFLUENCE_USERNAME and CONFLUENCE_PASSWORD"
+                raise ValueError(error_msg)
+        elif oauth_config:
             # OAuth is available - could be full config or minimal config for user-provided tokens
             auth_type = "oauth"
         elif is_cloud:
@@ -103,14 +117,17 @@ class ConfluenceConfig:
                 error_msg = "Cloud authentication requires CONFLUENCE_USERNAME and CONFLUENCE_API_TOKEN, or OAuth configuration (set ATLASSIAN_OAUTH_ENABLE=true for user-provided tokens)"
                 raise ValueError(error_msg)
         else:  # Server/Data Center
-            if personal_token:
-                auth_type = "pat"
-            elif username and api_token:
-                # Allow basic auth for Server/DC too
-                auth_type = "basic"
-            else:
-                error_msg = "Server/Data Center authentication requires CONFLUENCE_PERSONAL_TOKEN or CONFLUENCE_USERNAME and CONFLUENCE_API_TOKEN"
-                raise ValueError(error_msg)
+            if not auth_type:  # Only auto-detect if not explicitly set
+                if personal_token:
+                    auth_type = "pat"
+                elif username and api_token:
+                    # Allow basic auth for Server/DC too
+                    auth_type = "basic"
+                elif username and password:
+                    auth_type = "cookie"
+                else:
+                    error_msg = "Server/Data Center authentication requires CONFLUENCE_PERSONAL_TOKEN, CONFLUENCE_USERNAME and CONFLUENCE_API_TOKEN, or CONFLUENCE_USERNAME and CONFLUENCE_PASSWORD"
+                    raise ValueError(error_msg)
 
         # SSL verification (for Server/DC)
         ssl_verify = is_env_ssl_verify("CONFLUENCE_SSL_VERIFY")
@@ -132,6 +149,7 @@ class ConfluenceConfig:
             auth_type=auth_type,
             username=username,
             api_token=api_token,
+            password=password,
             personal_token=personal_token,
             oauth_config=oauth_config,
             ssl_verify=ssl_verify,
@@ -186,6 +204,8 @@ class ConfluenceConfig:
             return bool(self.personal_token)
         elif self.auth_type == "basic":
             return bool(self.username and self.api_token)
+        elif self.auth_type == "cookie":
+            return bool(self.username and self.password)
         logger.warning(
             f"Unknown or unsupported auth_type: {self.auth_type} in ConfluenceConfig"
         )
